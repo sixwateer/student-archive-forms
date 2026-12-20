@@ -33,15 +33,15 @@
 
 ## 下载与生成（QQ 浏览器兼容）
 
-纯静态页面没有后端，下载只能靠浏览器能力。QQ / 微信 / 手机内核（含 `content:` 协议）对 `blob:` + 隐藏 `<a download>` 的自动下载支持很差，典型症状是「0% 下载失败」和落成一个 `UUID.bin`。
+纯静态页面没有后端，下载只能靠浏览器能力。国产浏览器（QQ / 微信 / 手机内核，含 `content:` 协议）对下载管理器的自动下载误报严重，典型症状是「发现危险 / 已拦截」和落成一个 `UUID.bin`。
 
 实现要点（在 `page_template.html` 的 `download()`）：
 
 1. 按扩展名设正确 MIME：`.zip` → `application/zip`，`.xlsx` → `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`；不要用泛化的 `application/octet-stream`。
 2. 用 `weakBrowser()` 识别 `MQQBrowser|QQBrowser|MicroMessenger|WeChat|Android|iPhone|iPad|Mobile|HarmonyOS` 与 `content:` 协议。
-3. 弱浏览器走兼容模式：把 Blob 用 `FileReader` 转 `data URI`（≤ 2 MB），显示醒目的「点这里保存文件」按钮 + 备用 blob 链接 + 「重新下载」按钮，**不自动触发隐藏下载**（那正是失败项与 `.bin` 的来源），并提示「··· → 用系统浏览器打开」。
-4. 桌面 Edge / Chrome 保持原有自动下载，同时提供手动兜底链接。
-5. `URL.revokeObjectURL` 只在 `beforeunload` 时执行；过早回收会让异步下载管理器取不到数据。
+3. 首选方案（支持 `window.showSaveFilePicker` 的 Chrome / Edge / 安卓 Chrome）：显示绿色「💾 选择保存位置并保存」按钮，点击后调用 `showSaveFilePicker` → `createWritable()` → `write(blob)` → `close()`。由用户亲自选位置并授权写入，不经过下载管理器，**从根上不触发「危险 / 已拦截」**。用户取消（AbortError）静默处理。
+4. 不支持 `showSaveFilePicker` 的浏览器（iOS Safari、旧内核）：降级为蓝色「⏬ 普通下载」`<a download>` 按钮（用户点击触发）+ 「🌐 在新标签页打开后另存为」兜底。绝不退回 `data: URI`（那正是「发现危险」的元凶）。
+5. `URL.revokeObjectURL` 只在 `beforeunload` 时执行；过早回收会让「在新标签页打开」失效。微信 / QQ 内置浏览器等根本不能下载的环境，直接提示「··· → 用系统浏览器打开」，不显示无效保存按钮。
 6. 生成后用 `assertBuffer()` 校验文件非空、ZIP 头为 `PK`，不合法就提示重试而不是给出坏文件。
 7. 生成结果与合并结果共用同一个 `download()`，改一处要同时验证两条链路。
 
