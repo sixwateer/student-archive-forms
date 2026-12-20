@@ -818,15 +818,38 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     var tip=document.createElement('div');
     tip.style.cssText='margin-top:6px;color:#475569';
-    tip.textContent='点击下方蓝色按钮，即可把文件保存到「下载」文件夹。若浏览器弹出「危险 / 已拦截 / 已保护」之类的提示，那是误报——文件是在你本机实时生成的，不是从网上下载的，请点「保留 / 仍然保存」即可。';
+    tip.textContent='请点下方绿色按钮，先选择保存位置（如桌面 / D 盘）再保存——这种方式由你亲自指定位置，不会触发浏览器的「危险 / 已拦截」提示。若绿色按钮不可用，再用蓝色按钮。';
     box.appendChild(tip);
 
-    // 主按钮：用户点击 → blob <a download>，属于用户手势，全平台最不容易被拦
+    // 首选：文件另存为（用户选位置 + 授权写入，最稳、不触发危险提示）
+    if(canPickSave()){
+      var pick=document.createElement('button');
+      pick.type='button';
+      pick.textContent='💾 选择保存位置并保存（推荐）';
+      pick.style.cssText='display:inline-block;margin:10px 8px 0 0;padding:11px 18px;border:0;border-radius:9px;background:#059669;color:#fff;font-weight:bold;cursor:pointer;font-size:15px';
+      var status=document.createElement('span');
+      status.setAttribute('data-save-status','1');
+      status.style.cssText='margin-left:8px;color:#059669;font-size:13px';
+      pick.onclick=function(){
+        pick.disabled=true; status.textContent='';
+        saveViaPicker(d).then(function(){
+          pick.disabled=false; status.textContent='✅ 已保存成功';
+        }).catch(function(e){
+          pick.disabled=false;
+          if(e && e.name==='AbortError'){ status.textContent='已取消选择，可再点一次'; }
+          else { status.style.color='#b91c1c'; status.textContent='保存失败，请改用下方蓝色按钮'; }
+        });
+      };
+      box.appendChild(pick);
+      box.appendChild(status);
+    }
+
+    // 降级：blob <a download> 到下载文件夹
     var a=document.createElement('a');
     a.href=d.url; a.download=d.name; a.rel='noopener';
     if(env.isIOS) a.target='_blank';
-    a.textContent='⏬ 点此保存到下载目录';
-    a.style.cssText='display:inline-block;margin:10px 8px 0 0;padding:11px 18px;border-radius:9px;background:#2563eb;color:#fff;font-weight:bold;text-decoration:none;font-size:15px';
+    a.textContent='⏬ 普通下载（若提示危险，点「保留」即可）';
+    a.style.cssText='display:inline-block;margin:10px 8px 0 0;padding:10px 16px;border-radius:9px;background:#2563eb;color:#fff;font-weight:bold;text-decoration:none;font-size:14px';
     box.appendChild(a);
 
     // 备用：在新标签页打开（iOS Safari 不认 download 属性，用它来「存储到文件」）
@@ -846,6 +869,25 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   window.addEventListener('beforeunload',function(){
     OBJ_URLS.forEach(function(u){ try{URL.revokeObjectURL(u);}catch(e){} });
   });
+
+  // 首选保存方式：文件另存为（File System Access API）。用户先选位置再授权写入，
+  // 属于浏览器最高信任级别的用户手势，不经过下载管理器 → 不会触发「发现危险」拦截。
+  function canPickSave(){ return typeof window.showSaveFilePicker === 'function'; }
+  async function saveViaPicker(d){
+    var ext=d.name.slice(d.name.lastIndexOf('.'));
+    var accepts={}; accepts[d.mime]=[ext];
+    var handle;
+    try{
+      handle=await window.showSaveFilePicker({suggestedName:d.name, types:[{description:'档案表文件',accept:accepts}]});
+    }catch(e){
+      if(e && e.name==='AbortError') throw e;   // 用户主动取消
+      handle=await window.showSaveFilePicker({suggestedName:d.name}); // types 不被接受时退化
+    }
+    var w=await handle.createWritable();
+    await w.write(d.buf);
+    await w.close();
+    return true;
+  }
 
   function download(name, buf, mount){
     assertBuffer(buf,name);
@@ -1189,7 +1231,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       var mdl=download('档案表成果-合并全部.zip', r.buffer, $('mergeCard'));
       msg('mergeMsg','ok','✅ 合并完成！共收进 '+r.nXlsx+' 个表格文件'+(r.nReports?('、'+r.nReports+' 个报告'):'')+
         (r.collisions?('，处理了 '+r.collisions+' 处重名'):'')+'，文件「档案表成果-合并全部.zip」已生成。'+
-        (mdl.weak ? '微信/QQ 内置浏览器会拦截下载：请点右上角「···」→ 用系统浏览器打开，再重新点一次生成。' : '请点下方蓝色按钮「⏬ 点此保存到下载目录」。若提示「危险/已拦截」属误报，点「保留」即可。'));
+        (mdl.weak ? '微信/QQ 内置浏览器会拦截下载：请点右上角「···」→ 用系统浏览器打开，再重新点一次生成。' : '请点下方绿色按钮「💾 选择保存位置并保存」，先选好位置再保存，可避开危险拦截；若绿色按钮不可用，用蓝色按钮并点「保留」。'));
     }catch(err){
       msg('mergeMsg','err','合并失败：'+err.message+'　请把这段提示发给管理员。');
     }finally{ this.disabled=false; }
@@ -1215,7 +1257,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
       var dl=download(name, buf, $('goCard'));
       msg('gos','ok','✅ 生成完成！共 '+res.picked+' 人 / '+Object.keys(res.classes).length+' 个班，文件「'+name+'」已分好（内含全部班级文件）。'+
-        (dl.weak ? '微信/QQ 内置浏览器会拦截下载：请点右上角「···」→ 用系统浏览器打开，再重新点一次生成。' : '请点下方蓝色按钮「⏬ 点此保存到下载目录」。若提示「危险/已拦截」属误报，点「保留」即可。'));
+        (dl.weak ? '微信/QQ 内置浏览器会拦截下载：请点右上角「···」→ 用系统浏览器打开，再重新点一次生成。' : '请点下方绿色按钮「💾 选择保存位置并保存」，先选好位置再保存，可避开危险拦截；若绿色按钮不可用，用蓝色按钮并点「保留」。'));
     }catch(err){
       msg('gos','err','生成失败：'+err.message+'　请把这段提示发给管理员。');
     }finally{
